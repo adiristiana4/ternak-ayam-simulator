@@ -93,9 +93,10 @@ jobs:
           unzip -qo /tmp/tpl.tpz -d /tmp/tpl_extract
           cp -r /tmp/tpl_extract/templates/. "$TPL_DIR/"
 
-      - name: Create debug keystore & configure editor settings
+      - name: Create debug keystore & inject into export_presets.cfg
         run: |
           set -euo pipefail
+          ROOT="${{ steps.proj.outputs.root }}"
           SDK_DIR="$ANDROID_HOME"
           KS="$HOME/.android/debug.keystore"
           mkdir -p "$HOME/.android" "$HOME/.config/godot"
@@ -106,6 +107,45 @@ jobs:
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
+
+          python3 - "$ROOT/export_presets.cfg" "$KS" << 'PY'
+          import pathlib, re, sys
+
+          cfg_path = pathlib.Path(sys.argv[1])
+          ks_path = sys.argv[2]
+
+          if not cfg_path.exists():
+              cfg_path.write_text(
+                  '[preset.0]\nname="Android"\nplatform="Android"\n'
+                  'export_filter="all_resources"\nrunnable=true\n\n'
+                  '[preset.0.options]\n',
+                  encoding="utf-8",
+              )
+
+          txt = cfg_path.read_text(encoding="utf-8", errors="replace")
+
+          updates = {
+              "keystore/debug": f'"{ks_path}"',
+              "keystore/debug_user": '"androiddebugkey"',
+              "keystore/debug_password": '"android"',
+          }
+
+          for key, val in updates.items():
+              pattern = re.compile(rf'^{re.escape(key)}=.*$', re.MULTILINE)
+              line = f'{key}={val}'
+              if pattern.search(txt):
+                  txt = pattern.sub(line, txt)
+              else:
+                  if "[preset.0.options]" not in txt:
+                      txt += "\n[preset.0.options]\n"
+                  txt = txt.replace("[preset.0.options]\n", f"[preset.0.options]\n{line}\n", 1)
+
+          cfg_path.write_text(txt, encoding="utf-8")
+          print("=== export_presets.cfg keystore lines ===")
+          for ln in txt.splitlines():
+              if "keystore/" in ln:
+                  print(ln)
+          PY
 
           cat << EOF > "$HOME/.config/godot/editor_settings-4.2.tres"
           [gd_resource type="EditorSettings" format=3]
