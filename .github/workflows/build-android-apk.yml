@@ -4,14 +4,6 @@ on:
   workflow_dispatch:
   push:
     branches: [ main ]
-    paths:
-      - "**.gd"
-      - "**.tscn"
-      - "**.tres"
-      - "**.zip"
-      - "project.godot"
-      - "export_presets.cfg"
-      - ".github/workflows/build-android-apk.yml"
 
 permissions:
   contents: read
@@ -39,19 +31,13 @@ jobs:
             if [ -n "$FOUND" ]; then
               ROOT="$(cd "$(dirname "$FOUND")" && pwd)"
             else
-              ZIP_FILE=$(find . -maxdepth 4 -iname "*TernakAyamBrebes3D*.zip" -o -iname "*.zip" | head -n 1 || true)
-              if [ -n "$ZIP_FILE" ]; then
-                echo "Extracting $ZIP_FILE..."
-                rm -rf /tmp/godot_proj && mkdir -p /tmp/godot_proj
-                unzip -qo "$ZIP_FILE" -d /tmp/godot_proj
-                FOUND_ZIP=$(find /tmp/godot_proj -maxdepth 5 -name "project.godot" | head -n 1 || true)
-                test -n "$FOUND_ZIP"
-                ROOT="$(cd "$(dirname "$FOUND_ZIP")" && pwd)"
-              else
-                echo "No project.godot or zip found. Repo contents:"
-                find . -maxdepth 3 -ls
-                exit 1
-              fi
+              ZIP_FILE=$(find . -maxdepth 4 -iname "*.zip" | head -n 1 || true)
+              test -n "$ZIP_FILE"
+              rm -rf /tmp/godot_proj && mkdir -p /tmp/godot_proj
+              unzip -qo "$ZIP_FILE" -d /tmp/godot_proj
+              FOUND_ZIP=$(find /tmp/godot_proj -maxdepth 5 -name "project.godot" | head -n 1 || true)
+              test -n "$FOUND_ZIP"
+              ROOT="$(cd "$(dirname "$FOUND_ZIP")" && pwd)"
             fi
           fi
 
@@ -59,7 +45,7 @@ jobs:
           ls -la "$ROOT"
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -107,37 +93,6 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-          cd "$ROOT"
-          if [ -f "export_presets.cfg" ]; then
-            python3 - "$KS" << 'PY'
-          import pathlib, sys
-          ks = sys.argv[1]
-          p = pathlib.Path("export_presets.cfg")
-          lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
-          repl = {
-              "keystore/debug=": f'keystore/debug="{ks}"',
-              "keystore/debug_user=": 'keystore/debug_user="androiddebugkey"',
-              "keystore/debug_password=": 'keystore/debug_password="android"',
-              "gradle_build/use_gradle_build=": "gradle_build/use_gradle_build=true",
-          }
-          out, seen = [], set()
-          for ln in lines:
-              matched = False
-              for k, v in repl.items():
-                  if ln.startswith(k):
-                      out.append(v)
-                      seen.add(k)
-                      matched = True
-                      break
-              if not matched:
-                  out.append(ln)
-          for k, v in repl.items():
-              if k not in seen:
-                  out.append(v)
-          p.write_text("\n".join(out) + "\n", encoding="utf-8")
-          PY
-          fi
-
           cat << EOF > "$HOME/.config/godot/editor_settings-4.2.tres"
           [gd_resource type="EditorSettings" format=3]
 
@@ -147,17 +102,6 @@ jobs:
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_password = "android"
           EOF
-
-      - name: Install Android build template
-        run: |
-          set -euo pipefail
-          ROOT="${{ steps.proj.outputs.root }}"
-          GODOT_BIN="/tmp/godot_bin/Godot_v4.2.1-stable_linux.x86_64"
-          cd "$ROOT"
-          if [ ! -f "android/build/gradlew" ]; then
-            timeout 180 "$GODOT_BIN" --headless --install-android-template 2>&1 || true
-          fi
-          ls -la android/build || true
 
       - name: Export Android APK
         run: |
@@ -172,19 +116,12 @@ jobs:
           export ANDROID_SDK_ROOT="$SDK_ROOT"
           export PATH="$SDK_ROOT/platform-tools:$SDK_ROOT/cmdline-tools/latest/bin:$PATH"
 
-          mkdir -p "$OUT_DIR" "$ROOT/build/android"
+          mkdir -p "$OUT_DIR"
           adb start-server >/dev/null 2>&1 || true
 
           cd "$ROOT"
-          set +e
           "$GODOT_BIN" --headless --verbose --export-debug "Android" "$APK_OUT" 2>&1 | tee /tmp/godot_export.log
-          RC=${PIPESTATUS[0]}
-          set -e
 
-          echo "=== ERROR LINES ==="
-          grep -n -C 3 -iE "error:|sdk|keystore|gradle|aapt|adb|failed" /tmp/godot_export.log | tail -n 50 || true
-
-          test -f "$APK_OUT"
           APKSIGNER=$(find "$SDK_ROOT/build-tools" -name apksigner | head -n 1)
           "$APKSIGNER" verify --verbose "$APK_OUT"
           ls -lh "$APK_OUT"
