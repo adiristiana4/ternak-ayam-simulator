@@ -19,7 +19,7 @@ jobs:
           set -e
           rm -rf /tmp/proj
           mkdir -p /tmp/proj
-          unzip -o TernakAyamBrebes3D-v2.zip -d /tmp/proj
+          unzip -o TernakAyamBrebes3D-v3.zip -d /tmp/proj
           cp -r /tmp/proj/TernakAyamBrebes3D/. .
 
       - name: Inspect Godot & Templates
