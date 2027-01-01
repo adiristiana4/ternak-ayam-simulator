@@ -1,0 +1,160 @@
+name: Build TernakAyamBrebes3D Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - "**.gd"
+      - "**.tscn"
+      - "**.tres"
+      - "project.godot"
+      - "export_presets.cfg"
+      - ".github/workflows/build-android-apk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Locate Godot project root
+        id: proj
+        run: |
+          set -euo pipefail
+          if [ -f "project.godot" ]; then
+            ROOT="$PWD"
+          elif [ -f "TernakAyamBrebes3D/project.godot" ]; then
+            ROOT="$PWD/TernakAyamBrebes3D"
+          else
+            FOUND=$(find . -maxdepth 3 -name "project.godot" | head -n 1 || true)
+            test -n "$FOUND"
+            ROOT="$(cd "$(dirname "$FOUND")" && pwd)"
+          fi
+          echo "root=$ROOT" >> "$GITHUB_OUTPUT"
+          ls -la "$ROOT"
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Download Godot 4.2.1 & Export Templates
+        run: |
+          set -euo pipefail
+          GODOT_VER="4.2.1"
+          TPL_DIR="$HOME/.local/share/godot/export_templates/${GODOT_VER}.stable"
+          mkdir -p /tmp/godot_bin /tmp/tpl_extract "$TPL_DIR"
+
+          curl -fL "https://github.com/godotengine/godot/releases/download/4.2.1-stable/Godot_v4.2.1-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -qo /tmp/godot.zip -d /tmp/godot_bin
+          chmod +x /tmp/godot_bin/Godot_v4.2.1-stable_linux.x86_64
+
+          curl -fL "https://github.com/godotengine/godot/releases/download/4.2.1-stable/Godot_v4.2.1-stable_export_templates.tpz" -o /tmp/tpl.tpz
+          unzip -qo /tmp/tpl.tpz -d /tmp/tpl_extract
+          mv /tmp/tpl_extract/templates/* "$TPL_DIR/"
+
+      - name: Create debug keystore & configure export_presets.cfg
+        run: |
+          set -euo pipefail
+          ROOT="${{ steps.proj.outputs.root }}"
+          KS="$HOME/.android/debug.keystore"
+          mkdir -p "$HOME/.android" "$HOME/.config/godot"
+
+          keytool -genkeypair -v -keystore "$KS" \
+            -storepass android -alias androiddebugkey -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+          cd "$ROOT"
+          if [ -f "export_presets.cfg" ]; then
+            python3 - "$KS" << 'PY'
+          import pathlib, sys
+          ks = sys.argv[1]
+          p = pathlib.Path("export_presets.cfg")
+          lines = p.read_text(encoding="utf-8").splitlines()
+          repl = {
+              "keystore/debug=": f'keystore/debug="{ks}"',
+              "keystore/debug_user=": 'keystore/debug_user="androiddebugkey"',
+              "keystore/debug_password=": 'keystore/debug_password="android"',
+              "gradle_build/use_gradle_build=": "gradle_build/use_gradle_build=true",
+          }
+          out, seen = [], set()
+          for ln in lines:
+              matched = False
+              for k, v in repl.items():
+                  if ln.startswith(k):
+                      out.append(v)
+                      seen.add(k)
+                      matched = True
+                      break
+              if not matched:
+                  out.append(ln)
+          for k, v in repl.items():
+              if k not in seen:
+                  out.append(v)
+          p.write_text("\n".join(out) + "\n", encoding="utf-8")
+          PY
+          fi
+
+          cat << EOF > "$HOME/.config/godot/editor_settings-4.2.tres"
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/debug_keystore = "$KS"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_password = "android"
+          EOF
+
+      - name: Install Android build template & export APK
+        run: |
+          set -euo pipefail
+          ROOT="${{ steps.proj.outputs.root }}"
+          GODOT_BIN="/tmp/godot_bin/Godot_v4.2.1-stable_linux.x86_64"
+          OUT_DIR="$GITHUB_WORKSPACE/apk_out"
+          APK_OUT="$OUT_DIR/TernakAyamBrebes3D.apk"
+          mkdir -p "$OUT_DIR"
+
+          cd "$ROOT"
+          if [ ! -f "android/build/gradlew" ]; then
+            timeout 180 "$GODOT_BIN" --headless --install-android-template 2>&1 || true
+          fi
+
+          set +e
+          "$GODOT_BIN" --headless --export-debug "Android" "$APK_OUT" 2>&1 | tee /tmp/godot_export.log
+          RC=${PIPESTATUS[0]}
+          set -e
+
+          if [ "$RC" -ne 0 ] || [ ! -f "$APK_OUT" ]; then
+            echo "=== GODOT EXPORT LOG TAIL ==="
+            tail -n 40 /tmp/godot_export.log || true
+            exit 1
+          fi
+
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | head -n 1)
+          "$APKSIGNER" verify --verbose "$APK_OUT"
+          ls -lh "$APK_OUT"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TernakAyamBrebes3D-debug-apk
+          path: apk_out/TernakAyamBrebes3D.apk
+          if-no-files-found: error
