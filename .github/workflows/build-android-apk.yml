@@ -21,7 +21,6 @@ jobs:
         id: proj
         run: |
           set -euo pipefail
-
           if [ -f "project.godot" ]; then
             ROOT="$PWD"
           elif [ -f "TernakAyamBrebes3D/project.godot" ]; then
@@ -40,7 +39,6 @@ jobs:
               ROOT="$(cd "$(dirname "$FOUND_ZIP")" && pwd)"
             fi
           fi
-
           echo "root=$ROOT" >> "$GITHUB_OUTPUT"
           ls -la "$ROOT"
 
@@ -65,24 +63,20 @@ jobs:
           set -euo pipefail
           SDK_DIR="$HOME/android-sdk"
           mkdir -p "$SDK_DIR/cmdline-tools"
-
           if [ ! -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
             curl -fL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/cmdlinetools.zip
             unzip -qo /tmp/cmdlinetools.zip -d /tmp/cmdlinetools_tmp
             rm -rf "$SDK_DIR/cmdline-tools/latest"
             mv /tmp/cmdlinetools_tmp/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
           fi
-
           export ANDROID_HOME="$SDK_DIR"
           export ANDROID_SDK_ROOT="$SDK_DIR"
           export PATH="$SDK_DIR/cmdline-tools/latest/bin:$SDK_DIR/platform-tools:$PATH"
-
           yes | sdkmanager --sdk_root="$SDK_DIR" --licenses >/dev/null || true
           sdkmanager --sdk_root="$SDK_DIR" --install \
             "platform-tools" \
             "platforms;android-34" \
             "build-tools;34.0.0"
-
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
           echo "$SDK_DIR/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
@@ -94,14 +88,12 @@ jobs:
           GODOT_VER="4.2.1"
           GODOT_BIN="/tmp/godot_bin/Godot_v${GODOT_VER}-stable_linux.x86_64"
           TPL_DIR="$HOME/.local/share/godot/export_templates/${GODOT_VER}.stable"
-
           if [ ! -x "$GODOT_BIN" ]; then
             mkdir -p /tmp/godot_bin
             curl -fL "https://github.com/godotengine/godot/releases/download/${GODOT_VER}-stable/Godot_v${GODOT_VER}-stable_linux.x86_64.zip" -o /tmp/godot.zip
             unzip -qo /tmp/godot.zip -d /tmp/godot_bin
             chmod +x "$GODOT_BIN"
           fi
-
           if [ ! -f "$TPL_DIR/android_debug.apk" ]; then
             mkdir -p /tmp/tpl_extract "$TPL_DIR"
             curl -fL "https://github.com/godotengine/godot/releases/download/${GODOT_VER}-stable/Godot_v${GODOT_VER}-stable_export_templates.tpz" -o /tmp/tpl.tpz
@@ -116,20 +108,16 @@ jobs:
           SDK_DIR="$ANDROID_HOME"
           KS="$HOME/.android/debug.keystore"
           mkdir -p "$HOME/.android" "$HOME/.config/godot"
-
           if [ ! -f "$KS" ]; then
             keytool -genkeypair -v -keystore "$KS" \
               -storepass android -alias androiddebugkey -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
-
           python3 - "$ROOT/export_presets.cfg" "$KS" << 'PY'
           import pathlib, re, sys
-
           cfg_path = pathlib.Path(sys.argv[1])
           ks_path = sys.argv[2]
-
           if not cfg_path.exists():
               cfg_path.write_text(
                   '[preset.0]\nname="Android"\nplatform="Android"\n'
@@ -137,15 +125,12 @@ jobs:
                   '[preset.0.options]\n',
                   encoding="utf-8",
               )
-
           txt = cfg_path.read_text(encoding="utf-8", errors="replace")
-
           updates = {
               "keystore/debug": f'"{ks_path}"',
               "keystore/debug_user": '"androiddebugkey"',
               "keystore/debug_password": '"android"',
           }
-
           for key, val in updates.items():
               pattern = re.compile(rf'^{re.escape(key)}=.*$', re.MULTILINE)
               line = f'{key}={val}'
@@ -155,7 +140,6 @@ jobs:
                   if "[preset.0.options]" not in txt:
                       txt += "\n[preset.0.options]\n"
                   txt = txt.replace("[preset.0.options]\n", f"[preset.0.options]\n{line}\n", 1)
-
           cfg_path.write_text(txt, encoding="utf-8")
           print("=== export_presets.cfg keystore lines ===")
           for ln in txt.splitlines():
@@ -163,15 +147,15 @@ jobs:
                   print(ln)
           PY
 
-          cat << EOF > "$HOME/.config/godot/editor_settings-4.2.tres"
-[gd_resource type="EditorSettings" format=3]
-
-[resource]
-export/android/android_sdk_path = "$SDK_DIR"
-export/android/debug_keystore = "$KS"
-export/android/debug_keystore_user = "androiddebugkey"
-export/android/debug_keystore_password = "android"
-EOF
+          printf '%s\n' \
+            '[gd_resource type="EditorSettings" format=3]' \
+            '' \
+            '[resource]' \
+            "export/android/android_sdk_path = \"$SDK_DIR\"" \
+            "export/android/debug_keystore = \"$KS\"" \
+            'export/android/debug_keystore_user = "androiddebugkey"' \
+            'export/android/debug_keystore_password = "android"' \
+            > "$HOME/.config/godot/editor_settings-4.2.tres"
 
       - name: Import project resources
         run: |
@@ -193,22 +177,18 @@ EOF
           GODOT_BIN="/tmp/godot_bin/Godot_v4.2.1-stable_linux.x86_64"
           OUT_DIR="$GITHUB_WORKSPACE/apk_out"
           APK_OUT="$OUT_DIR/TernakAyamBrebes3D.apk"
-
           mkdir -p "$OUT_DIR"
           adb start-server >/dev/null 2>&1 || true
-
           cd "$ROOT"
           set +e
           "$GODOT_BIN" --headless --verbose --export-debug "Android" "$APK_OUT" 2>&1 | tee /tmp/godot_export.log
           RC=${PIPESTATUS[0]}
           set -e
-
           if [ "$RC" -ne 0 ] || [ ! -f "$APK_OUT" ]; then
             echo "=== GODOT EXPORT ERRORS ==="
             grep -n -C 4 -iE "error:|sdk|keystore|gradle|aapt|adb|failed" /tmp/godot_export.log | tail -n 60 || tail -n 40 /tmp/godot_export.log
             exit 1
           fi
-
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | head -n 1)
           "$APKSIGNER" verify --verbose "$APK_OUT"
           ls -lh "$APK_OUT"
