@@ -50,6 +50,16 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Cache Android SDK & Godot templates
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.android/debug.keystore
+            ~/android-sdk
+            ~/.local/share/godot/export_templates/4.2.1.stable
+            /tmp/godot_bin
+          key: godot-4.2.1-android-sdk-api34-v1
+
       - name: Install Android SDK (cmdline-tools + API 34)
         run: |
           set -euo pipefail
@@ -82,16 +92,22 @@ jobs:
         run: |
           set -euo pipefail
           GODOT_VER="4.2.1"
+          GODOT_BIN="/tmp/godot_bin/Godot_v${GODOT_VER}-stable_linux.x86_64"
           TPL_DIR="$HOME/.local/share/godot/export_templates/${GODOT_VER}.stable"
-          mkdir -p /tmp/godot_bin /tmp/tpl_extract "$TPL_DIR"
 
-          curl -fL "https://github.com/godotengine/godot/releases/download/4.2.1-stable/Godot_v4.2.1-stable_linux.x86_64.zip" -o /tmp/godot.zip
-          unzip -qo /tmp/godot.zip -d /tmp/godot_bin
-          chmod +x /tmp/godot_bin/Godot_v4.2.1-stable_linux.x86_64
+          if [ ! -x "$GODOT_BIN" ]; then
+            mkdir -p /tmp/godot_bin
+            curl -fL "https://github.com/godotengine/godot/releases/download/${GODOT_VER}-stable/Godot_v${GODOT_VER}-stable_linux.x86_64.zip" -o /tmp/godot.zip
+            unzip -qo /tmp/godot.zip -d /tmp/godot_bin
+            chmod +x "$GODOT_BIN"
+          fi
 
-          curl -fL "https://github.com/godotengine/godot/releases/download/4.2.1-stable/Godot_v4.2.1-stable_export_templates.tpz" -o /tmp/tpl.tpz
-          unzip -qo /tmp/tpl.tpz -d /tmp/tpl_extract
-          cp -r /tmp/tpl_extract/templates/. "$TPL_DIR/"
+          if [ ! -f "$TPL_DIR/android_debug.apk" ]; then
+            mkdir -p /tmp/tpl_extract "$TPL_DIR"
+            curl -fL "https://github.com/godotengine/godot/releases/download/${GODOT_VER}-stable/Godot_v${GODOT_VER}-stable_export_templates.tpz" -o /tmp/tpl.tpz
+            unzip -qo /tmp/tpl.tpz -d /tmp/tpl_extract
+            cp -r /tmp/tpl_extract/templates/. "$TPL_DIR/"
+          fi
 
       - name: Create debug keystore & inject into export_presets.cfg
         run: |
@@ -156,6 +172,14 @@ jobs:
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_password = "android"
           EOF
+
+      - name: Import project resources
+        run: |
+          set -euo pipefail
+          ROOT="${{ steps.proj.outputs.root }}"
+          GODOT_BIN="/tmp/godot_bin/Godot_v4.2.1-stable_linux.x86_64"
+          cd "$ROOT"
+          "$GODOT_BIN" --headless --import --quit
 
       - name: Export Android APK
         run: |
