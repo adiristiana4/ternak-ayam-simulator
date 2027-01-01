@@ -31,7 +31,7 @@ jobs:
             if [ -n "$FOUND" ]; then
               ROOT="$(cd "$(dirname "$FOUND")" && pwd)"
             else
-              ZIP_FILE=$(find . -maxdepth 4 -iname "*.zip" | head -n 1 || true)
+              ZIP_FILE=$(find . -maxdepth 4 -iname "*.zip" | sort | tail -n 1 || true)
               test -n "$ZIP_FILE"
               rm -rf /tmp/godot_proj && mkdir -p /tmp/godot_proj
               unzip -qo "$ZIP_FILE" -d /tmp/godot_proj
@@ -164,14 +164,14 @@ jobs:
           PY
 
           cat << EOF > "$HOME/.config/godot/editor_settings-4.2.tres"
-          [gd_resource type="EditorSettings" format=3]
+[gd_resource type="EditorSettings" format=3]
 
-          [resource]
-          export/android/android_sdk_path = "$SDK_DIR"
-          export/android/debug_keystore = "$KS"
-          export/android/debug_keystore_user = "androiddebugkey"
-          export/android/debug_keystore_password = "android"
-          EOF
+[resource]
+export/android/android_sdk_path = "$SDK_DIR"
+export/android/debug_keystore = "$KS"
+export/android/debug_keystore_user = "androiddebugkey"
+export/android/debug_keystore_password = "android"
+EOF
 
       - name: Import project resources
         run: |
@@ -179,7 +179,12 @@ jobs:
           ROOT="${{ steps.proj.outputs.root }}"
           GODOT_BIN="/tmp/godot_bin/Godot_v4.2.1-stable_linux.x86_64"
           cd "$ROOT"
-          "$GODOT_BIN" --headless --import --quit
+          rm -rf .godot
+          "$GODOT_BIN" --headless --import --quit 2>&1 | tee /tmp/godot_import.log
+          if grep -Eqi "SCRIPT ERROR|Parse Error|Failed to load" /tmp/godot_import.log; then
+            echo "Detected Godot script/import errors above."
+            exit 1
+          fi
 
       - name: Export Android APK
         run: |
