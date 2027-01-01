@@ -8,6 +8,9 @@ on:
 permissions:
   contents: read
 
+env:
+  ZIP_NAME: TernakAyamBrebes3D_pengendara.zip
+
 jobs:
   build-apk:
     runs-on: ubuntu-24.04
@@ -17,28 +20,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Locate Godot project root
+      - name: Extract Godot project from ZIP
         id: proj
         run: |
           set -euo pipefail
-          if [ -f "project.godot" ]; then
-            ROOT="$PWD"
-          elif [ -f "TernakAyamBrebes3D/project.godot" ]; then
-            ROOT="$PWD/TernakAyamBrebes3D"
-          else
-            FOUND=$(find . -maxdepth 6 -name "project.godot" | head -n 1 || true)
-            if [ -n "$FOUND" ]; then
-              ROOT="$(cd "$(dirname "$FOUND")" && pwd)"
-            else
-              ZIP_FILE=$(find . -maxdepth 4 -iname "*.zip" | sort | tail -n 1 || true)
-              test -n "$ZIP_FILE"
-              rm -rf /tmp/godot_proj && mkdir -p /tmp/godot_proj
-              unzip -qo "$ZIP_FILE" -d /tmp/godot_proj
-              FOUND_ZIP=$(find /tmp/godot_proj -maxdepth 5 -name "project.godot" | head -n 1 || true)
-              test -n "$FOUND_ZIP"
-              ROOT="$(cd "$(dirname "$FOUND_ZIP")" && pwd)"
-            fi
+          ZIP_FILE=$(find . -maxdepth 4 -type f -name "$ZIP_NAME" | head -n 1)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "File $ZIP_NAME tidak ditemukan di repository."
+            exit 1
           fi
+          rm -rf /tmp/godot_proj && mkdir -p /tmp/godot_proj
+          unzip -qo "$ZIP_FILE" -d /tmp/godot_proj
+          FOUND=$(find /tmp/godot_proj -maxdepth 5 -name "project.godot" | head -n 1)
+          test -n "$FOUND"
+          ROOT="$(cd "$(dirname "$FOUND")" && pwd)"
           echo "root=$ROOT" >> "$GITHUB_OUTPUT"
           ls -la "$ROOT"
 
