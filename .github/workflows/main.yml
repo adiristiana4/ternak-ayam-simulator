@@ -41,31 +41,24 @@ jobs:
             unzip -q /tmp/tpl.tpz -d /tmp/tpl_out
             mv /tmp/tpl_out/templates/* "${TPL_DIR}/"
           fi
+
           mkdir -p /root/.android
           KS="/root/.android/debug.keystore"
           if [ ! -f "${KS}" ]; then
-            keytool -genkeypair -v -keystore "${KS}" \
-              -storepass android -alias androiddebugkey -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+            keytool -genkeypair -v -keystore "${KS}" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
+
           if [ -f "export_presets.cfg" ]; then
             sed -i "s|keystore/debug=.*|keystore/debug=\"${KS}\"|" export_presets.cfg
             sed -i 's|keystore/debug_user=.*|keystore/debug_user="androiddebugkey"|' export_presets.cfg
             sed -i 's|keystore/debug_password=.*|keystore/debug_password="android"|' export_presets.cfg
           fi
+
           CFG_DIR="/root/.config/godot"
           mkdir -p "${CFG_DIR}"
           ES="${CFG_DIR}/editor_settings-4.2.tres"
           if [ ! -f "${ES}" ]; then
-            cat << 'EOF' > "${ES}"
-[gd_resource type="EditorSettings" format=3]
-
-[resource]
-export/android/debug_keystore = "/root/.android/debug.keystore"
-export/android/debug_keystore_user = "androiddebugkey"
-export/android/debug_keystore_password = "android"
-EOF
+            printf '%s\n' '[gd_resource type="EditorSettings" format=3]' '' '[resource]' 'export/android/debug_keystore = "/root/.android/debug.keystore"' 'export/android/debug_keystore_user = "androiddebugkey"' 'export/android/debug_keystore_password = "android"' > "${ES}"
           fi
 
       - name: Export APK Debug
