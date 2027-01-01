@@ -14,13 +14,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract TernakAyamBrebes3D-v3.zip
+      - name: Extract project
         run: |
           set -eu
-          rm -rf /tmp/proj
-          mkdir -p /tmp/proj
-          unzip -o TernakAyamBrebes3D-v3.zip -d /tmp/proj
-          cp -r /tmp/proj/TernakAyamBrebes3D/. .
+          if [ ! -f "project.godot" ] && [ -f "TernakAyamBrebes3D-v3.zip" ]; then
+            rm -rf /tmp/proj
+            mkdir -p /tmp/proj
+            unzip -o TernakAyamBrebes3D-v3.zip -d /tmp/proj
+            cp -r /tmp/proj/TernakAyamBrebes3D/. .
+          fi
+          test -f "project.godot"
 
       - name: Setup Export Templates & Debug Keystore
         run: |
@@ -35,23 +38,20 @@ jobs:
           fi
 
           mkdir -p /root/.android
-          if [ ! -f /root/.android/debug.keystore ]; then
+          if [ ! -f /root/.android/debug.keystore ] && command -v keytool >/dev/null 2>&1; then
             keytool -genkeypair -v -keystore /root/.android/debug.keystore \
               -storepass android -alias androiddebugkey -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
-
-      - name: Create Build Directory
-        run: mkdir -p build/android
+          ls -la "${TPL_DIR}" /root/.android || true
 
       - name: Export APK Debug
         run: |
           set -eu
-          export ADB_SERVER_SOCKET=tcp:127.0.0.1:5037
-          godot --headless --export-debug "Android" build/android/TernakAyamBrebes3D.apk || true
-          ls -la build/android
-          test -f build/android/TernakAyamBrebes3D.apk
+          mkdir -p build/android
+          godot --headless --verbose --export-debug "Android" build/android/TernakAyamBrebes3D.apk 2>&1 | grep -iE "error|keystore|sdk|template|export|apk|adb" || true
+          ls -lh build/android/TernakAyamBrebes3D.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
