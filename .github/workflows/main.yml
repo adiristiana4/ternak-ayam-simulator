@@ -1,0 +1,41 @@
+name: Build Android APK (Godot 4)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  export-android:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.2.1
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract TernakAyamBrebes3D-v2.zip
+        run: |
+          rm -rf /tmp/proj
+          mkdir -p /tmp/proj
+          unzip -o TernakAyamBrebes3D-v2.zip -d /tmp/proj
+          cp -r /tmp/proj/TernakAyamBrebes3D/. .
+
+      - name: Setup Export Templates
+        run: |
+          mkdir -v -p ~/.local/share/godot/export_templates/4.2.1.stable
+          if [ -d "/root/.local/share/godot/export_templates/4.2.1.stable" ]; then
+            mv /root/.local/share/godot/export_templates/4.2.1.stable/* ~/.local/share/godot/export_templates/4.2.1.stable/ || true
+          fi
+
+      - name: Create Build Directory
+        run: mkdir -v -p build/android
+
+      - name: Export APK Debug
+        run: godot --headless --verbose --export-debug "Android" build/android/TernakAyamBrebes3D.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TernakAyamBrebes3D-APK
+          path: build/android/TernakAyamBrebes3D.apk
