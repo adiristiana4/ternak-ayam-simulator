@@ -20,7 +20,7 @@ jobs:
           if [ ! -f "project.godot" ] && [ -f "TernakAyamBrebes3D-v3.zip" ]; then
             rm -rf /tmp/proj
             mkdir -p /tmp/proj
-            unzip -o TernakAyamBrebes3D-v3.zip -d /tmp/proj
+            unzip -o TernakAyamBrebes3D-v4.zip -d /tmp/proj
             cp -r /tmp/proj/TernakAyamBrebes3D/. .
           fi
           test -f "project.godot"
