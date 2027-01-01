@@ -22,13 +22,7 @@ jobs:
           unzip -o TernakAyamBrebes3D-v3.zip -d /tmp/proj
           cp -r /tmp/proj/TernakAyamBrebes3D/. .
 
-      - name: Inspect Godot & Templates
-        run: |
-          godot --version
-          ls -la /root/.local/share/godot/export_templates || true
-          ls -la ~/.local/share/godot/export_templates || true
-
-      - name: Setup Export Templates
+      - name: Setup Export Templates & Debug Keystore
         run: |
           set -eu
           VER="4.2.1.stable"
@@ -40,14 +34,24 @@ jobs:
             mv /tmp/tpl_out/templates/* "${TPL_DIR}/"
           fi
 
+          mkdir -p /root/.android
+          if [ ! -f /root/.android/debug.keystore ]; then
+            keytool -genkeypair -v -keystore /root/.android/debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
       - name: Create Build Directory
         run: mkdir -p build/android
 
       - name: Export APK Debug
         run: |
           set -eu
-          godot --headless --verbose --export-debug "Android" build/android/TernakAyamBrebes3D.apk
-          ls -lh build/android/TernakAyamBrebes3D.apk
+          export ADB_SERVER_SOCKET=tcp:127.0.0.1:5037
+          godot --headless --export-debug "Android" build/android/TernakAyamBrebes3D.apk || true
+          ls -la build/android
+          test -f build/android/TernakAyamBrebes3D.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
