@@ -50,18 +50,33 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK packages
+      - name: Install Android SDK (cmdline-tools + API 34)
         run: |
           set -euo pipefail
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/android-sdk}}"
-          yes | sdkmanager --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
-          sdkmanager --sdk_root="$SDK_ROOT" --install \
+          SDK_DIR="$HOME/android-sdk"
+          mkdir -p "$SDK_DIR/cmdline-tools"
+
+          if [ ! -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            curl -fL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/cmdlinetools.zip
+            unzip -qo /tmp/cmdlinetools.zip -d /tmp/cmdlinetools_tmp
+            rm -rf "$SDK_DIR/cmdline-tools/latest"
+            mv /tmp/cmdlinetools_tmp/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
+          fi
+
+          export ANDROID_HOME="$SDK_DIR"
+          export ANDROID_SDK_ROOT="$SDK_DIR"
+          export PATH="$SDK_DIR/cmdline-tools/latest/bin:$SDK_DIR/platform-tools:$PATH"
+
+          yes | sdkmanager --sdk_root="$SDK_DIR" --licenses >/dev/null || true
+          sdkmanager --sdk_root="$SDK_DIR" --install \
             "platform-tools" \
             "platforms;android-34" \
             "build-tools;34.0.0"
+
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "$SDK_DIR/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$SDK_DIR/platform-tools" >> "$GITHUB_PATH"
 
       - name: Download Godot 4.2.1 & Export Templates
         run: |
@@ -81,8 +96,7 @@ jobs:
       - name: Create debug keystore & configure editor settings
         run: |
           set -euo pipefail
-          ROOT="${{ steps.proj.outputs.root }}"
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/android-sdk}}"
+          SDK_DIR="$ANDROID_HOME"
           KS="$HOME/.android/debug.keystore"
           mkdir -p "$HOME/.android" "$HOME/.config/godot"
 
@@ -97,7 +111,7 @@ jobs:
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
-          export/android/android_sdk_path = "$SDK_ROOT"
+          export/android/android_sdk_path = "$SDK_DIR"
           export/android/debug_keystore = "$KS"
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_password = "android"
@@ -108,21 +122,25 @@ jobs:
           set -euo pipefail
           ROOT="${{ steps.proj.outputs.root }}"
           GODOT_BIN="/tmp/godot_bin/Godot_v4.2.1-stable_linux.x86_64"
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/android-sdk}}"
           OUT_DIR="$GITHUB_WORKSPACE/apk_out"
           APK_OUT="$OUT_DIR/TernakAyamBrebes3D.apk"
-
-          export ANDROID_HOME="$SDK_ROOT"
-          export ANDROID_SDK_ROOT="$SDK_ROOT"
-          export PATH="$SDK_ROOT/platform-tools:$SDK_ROOT/cmdline-tools/latest/bin:$PATH"
 
           mkdir -p "$OUT_DIR"
           adb start-server >/dev/null 2>&1 || true
 
           cd "$ROOT"
+          set +e
           "$GODOT_BIN" --headless --verbose --export-debug "Android" "$APK_OUT" 2>&1 | tee /tmp/godot_export.log
+          RC=${PIPESTATUS[0]}
+          set -e
 
-          APKSIGNER=$(find "$SDK_ROOT/build-tools" -name apksigner | head -n 1)
+          if [ "$RC" -ne 0 ] || [ ! -f "$APK_OUT" ]; then
+            echo "=== GODOT EXPORT ERRORS ==="
+            grep -n -C 4 -iE "error:|sdk|keystore|gradle|aapt|adb|failed" /tmp/godot_export.log | tail -n 60 || tail -n 40 /tmp/godot_export.log
+            exit 1
+          fi
+
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | head -n 1)
           "$APKSIGNER" verify --verbose "$APK_OUT"
           ls -lh "$APK_OUT"
 
